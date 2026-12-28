@@ -1,0 +1,20 @@
+services:
+  vigil:
+    build: .
+    image: vigil:latest
+    container_name: vigil
+    network_mode: host
+    environment:
+      - PORT=8888
+      - VIGIL_TOKEN=${VIGIL_TOKEN:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/proc:ro
+      - /sys:/sys:ro
+      - /data:/data
+      - /data/compose:/data/compose
+      - /projects:/projects:ro
+      - /projects/vigil:/projects/vigil:ro
+      - /agent-home:/agent-home:ro
+    restart: unless-stopped
+    pid: host

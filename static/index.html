@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigil — System &amp; Container Monitor</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="40" height="40" fill="none" aria-hidden="true">
+        <rect x="1" y="1" width="46" height="46" rx="12" fill="url(#lg)" stroke="#2ea6ff" stroke-opacity=".35"/>
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#12324a"/><stop offset="1" stop-color="#0d1a26"/>
+        </linearGradient></defs>
+        <path d="M9 24 C 14 16, 20 16, 24 24 C 28 32, 34 32, 39 24" stroke="#2ea6ff" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M9 24 C 14 32, 20 32, 24 24 C 28 16, 34 16, 39 24" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
+        <circle cx="24" cy="24" r="4.2" fill="#e6edf3"/>
+      </svg>
+    </span>
+    <div class="brand-text">
+      <h1>Vigil</h1>
+      <p class="tagline" data-i18n="tagline">System &amp; Container Monitor</p>
+      <p class="host-line" id="hostLine">—</p>
+    </div>
+  </div>
+  <div class="top-meta">
+    <span id="connBadge" class="status-pill ok"><span class="dot" aria-hidden="true"></span><span data-i18n="live">Live</span></span>
+    <span id="clock" class="clock-chip">--:--:--</span>
+    <div class="lang-switch" role="group" aria-label="Language / Limbă">
+      <button id="langEn" class="lang-btn" aria-pressed="true">EN</button>
+      <button id="langRo" class="lang-btn" aria-pressed="false">RO</button>
+    </div>
+    <button id="logoutBtn" class="btn small hidden" data-i18n="logout">Logout</button>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- CPU -->
+  <section class="card span-4" id="cpuCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 5V3M15 5V3M9 21v-2M15 21v-2M5 9H3M5 15H3M21 9h-2M21 15h-2"/></svg></span>
+      <h2 data-i18n="cpu">CPU</h2>
+      <span class="big" id="cpuTotal">—</span>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <p class="sub" id="cpuModel">—</p>
+    <div id="coreBars" class="core-bars"></div>
+    <div class="kv">
+      <span><span data-i18n="cores">Cores</span>: <b id="cpuCores">—</b></span>
+      <span><span data-i18n="load">Load</span>: <b id="loadAvg">—</b></span>
+    </div>
+  </section>
+
+  <!-- Memory -->
+  <section class="card span-4" id="memCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M11 6v12M15 6v12M19 6v12"/></svg></span>
+      <h2 data-i18n="memory">Memory</h2>
+      <span class="big" id="memPct">—</span>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <div class="bar"><div id="memBar" class="fill"></div></div>
+    <div class="kv">
+      <span><span data-i18n="used">Used</span>: <b id="memUsed">—</b></span>
+      <span><span data-i18n="total">Total</span>: <b id="memTotal">—</b></span>
+      <span><span data-i18n="available">Available</span>: <b id="memAvail">—</b></span>
+    </div>
+    <div class="kv dim">
+      <span>Swap: <b id="swapInfo">—</b></span>
+      <span><span data-i18n="cached">Cached</span>: <b id="memCached">—</b></span>
+    </div>
+  </section>
+
+  <!-- GPU -->
+  <section class="card span-4" id="gpuCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 12h4M14 12h4M8 17v3M16 17v3"/><circle cx="12" cy="12" r="2.2"/></svg></span>
+      <h2 data-i18n="gpu">GPU</h2>
+      <span class="big" id="gpuTemp">—</span>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <p class="sub" id="gpuName">—</p>
+    <div class="gpu-bars">
+      <div class="gpu-bar-row">
+        <span class="gpu-bar-lbl"><span data-i18n="util">Util</span></span>
+        <span class="track"><div id="gpuUtilBar" class="fill"></div></span>
+        <span class="gpu-bar-val" id="gpuUtilVal">—</span>
+      </div>
+      <div class="gpu-bar-row">
+        <span class="gpu-bar-lbl"><span data-i18n="mem">Mem</span></span>
+        <span class="track"><div id="gpuMemBar" class="fill"></div></span>
+        <span class="gpu-bar-val" id="gpuMemVal">—</span>
+      </div>
+      <div class="gpu-bar-row">
+        <span class="gpu-bar-lbl"><span data-i18n="temp">Temp</span></span>
+        <span class="track"><div id="gpuTempBar" class="fill"></div></span>
+        <span class="gpu-bar-val" id="gpuTempVal">—</span>
+      </div>
+      <div class="gpu-bar-row">
+        <span class="gpu-bar-lbl"><span data-i18n="power">Power</span></span>
+        <span class="track"><div id="gpuPowerBar" class="fill"></div></span>
+        <span class="gpu-bar-val" id="gpuPowerVal">—</span>
+      </div>
+    </div>
+    <div class="kv">
+      <span><span data-i18n="util">Util</span>: <b id="gpuUtil">—</b></span>
+      <span><span data-i18n="mem">Mem</span>: <b id="gpuMem">—</b></span>
+      <span><span data-i18n="power">Power</span>: <b id="gpuPower">—</b></span>
+    </div>
+    <div class="kv dim">
+      <span><span data-i18n="fan">Fan</span>: <b id="gpuFan">—</b></span>
+      <span>SM: <b id="gpuClockSm">—</b></span>
+      <span>MEM: <b id="gpuClockMem">—</b></span>
+    </div>
+    <div class="kv dim">
+      <span><span data-i18n="minMax">Min / Max</span> <span data-i18n="temp">Temp</span>: <b id="gpuTempRange">—</b></span>
+      <span><span data-i18n="minMax">Min / Max</span> <span data-i18n="util">Util</span>: <b id="gpuUtilRange">—</b></span>
+      <span><span data-i18n="minMax">Min / Max</span> <span data-i18n="mem">Mem</span>: <b id="gpuMemRange">—</b></span>
+    </div>
+    <div class="alert-row">
+      <button id="alertBtn" class="btn small" aria-pressed="false">🔔 <span data-i18n="alerts">Alerts</span>: <span data-i18n="off">Off</span></button>
+      <span class="dim small" id="alertStatus"></span>
+    </div>
+    <p class="dim small" id="gpuSource"></p>
+  </section>
+
+  <!-- Network -->
+  <section class="card span-6" id="netCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M12 3l-4 4M12 3l4 4M12 21l-4-4M12 21l4-4"/></svg></span>
+      <h2 data-i18n="network">Network</h2>
+      <span class="big small-big" id="netTotals">—</span>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <div id="netList" class="net-list"></div>
+  </section>
+
+  <!-- Temperatures -->
+  <section class="card span-3" id="tempCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4a2 2 0 1 1 4 0v9a4 4 0 1 1-8 0V4a2 2 0 1 1 4 0"/><path d="M14 4v9"/></svg></span>
+      <h2 data-i18n="temperatures">Temperatures</h2>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <div id="tempList" class="temp-list"></div>
+  </section>
+
+  <!-- System -->
+  <section class="card span-3" id="sysCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg></span>
+      <h2 data-i18n="system">System</h2>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <div class="kv col">
+      <span><span data-i18n="hostname">Hostname</span>: <b id="sysHost">—</b></span>
+      <span>OS: <b id="sysOs">—</b></span>
+      <span>Kernel: <b id="sysKernel">—</b></span>
+      <span><span data-i18n="uptime">Uptime</span>: <b id="sysUptime">—</b></span>
+    </div>
+  </section>
+
+  <!-- Charts -->
+  <section class="card span-8">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20V10M8 20V4M13 20V14M18 20V7M23 20V12"/></svg></span>
+      <h2 data-i18n="cpuMemHistory">CPU &amp; Memory — history</h2>
+      <span class="dim small" id="histRange">—</span>
+    </div>
+    <canvas id="chartCpuMem" height="180"></canvas>
+  </section>
+
+  <section class="card span-4">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20V10M8 20V4M13 20V14M18 20V7M23 20V12"/></svg></span>
+      <h2 data-i18n="gpuHistory">GPU — history</h2>
+    </div>
+    <canvas id="chartGpu" height="180"></canvas>
+  </section>
+
+  <section class="card span-8">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20V10M8 20V4M13 20V14M18 20V7M23 20V12"/></svg></span>
+      <h2 data-i18n="netHistory">Network — history</h2>
+    </div>
+    <canvas id="chartNet" height="160"></canvas>
+  </section>
+
+  <!-- Disks -->
+  <section class="card span-4" id="diskCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
+      <h2 data-i18n="disks">Disks</h2>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <div id="diskList" class="disk-list"></div>
+  </section>
+
+  <!-- Processes -->
+  <section class="card span-12">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
+      <h2 data-i18n="topProcesses">Top processes</h2>
+      <span class="dim small" data-i18n="topHint">by CPU, refreshed every second</span>
+    </div>
+    <div class="table-wrap">
+      <table id="procTable">
+        <thead><tr>
+          <th>PID</th><th data-i18n="name">Name</th>
+          <th>CPU %</th><th data-i18n="memory">Memory</th><th>MEM %</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Containers -->
+  <section class="card span-12" id="contCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/><circle cx="7" cy="17" r="1.2" fill="currentColor"/></svg></span>
+      <h2 data-i18n="containers">Containers</h2>
+      <span class="dim small" id="dockerSummary">—</span>
+      <span class="card-status" data-state="ok" aria-hidden="true"></span>
+    </div>
+    <div class="table-wrap">
+      <table id="contTable">
+        <thead><tr>
+          <th data-i18n="actions">Actions</th>
+          <th data-i18n="name">Name</th><th data-i18n="image">Image</th>
+          <th data-i18n="state">State</th><th>CPU %</th>
+          <th data-i18n="memory">Memory</th><th data-i18n="ports">Ports</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Stacks -->
+  <section class="card span-12" id="stackCard">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></span>
+      <h2 data-i18n="stacks">Stacks</h2>
+      <span class="dim small" data-i18n="stackHint">Compose projects detected from container labels</span>
+      <button id="newStackBtn" class="btn small" data-i18n="newStack">New stack</button>
+    </div>
+    <div class="table-wrap">
+      <table id="stackTable">
+        <thead><tr>
+          <th data-i18n="name">Name</th><th data-i18n="actions">Actions</th>
+          <th data-i18n="state">State</th><th data-i18n="image">Image</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="files-nav">
+      <span class="dim small" data-i18n="templates">Templates</span>
+      <span id="templateList" class="crumbs"></span>
+    </div>
+  </section>
+
+  <!-- Files -->
+  <section class="card span-12">
+    <div class="card-head">
+      <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg></span>
+      <h2 data-i18n="files">Files</h2>
+      <span class="dim small" data-i18n="filesHint">read-only browser</span>
+    </div>
+    <div class="files-nav">
+      <button id="filesUp" class="btn small" data-i18n="up">↑ Up</button>
+      <nav id="crumbs" class="crumbs"></nav>
+      <input id="filesPath" type="text" placeholder="/" aria-label="Path">
+      <button id="filesGo" class="btn small" data-i18n="go">Go</button>
+    </div>
+    <p id="filesError" class="error hidden"></p>
+    <div class="table-wrap">
+      <table id="filesTable">
+        <thead><tr>
+          <th data-i18n="name">Name</th><th data-i18n="type">Type</th>
+          <th data-i18n="size">Size</th><th data-i18n="modified">Modified</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>Vigil <span data-i18n="footerTag">— prototype, real-time from /proc, /sys and Docker API</span></span>
+  <span id="lastUpdate" class="dim"></span>
+</footer>
+
+<div id="stackEditor" class="editor-overlay hidden" role="dialog" aria-modal="true">
+  <div class="editor-panel">
+    <div class="editor-head">
+      <h2 data-i18n="editorTitle">Edit stack YAML</h2>
+      <span class="dim small" id="editorPath"></span>
+      <button id="editorClose" class="btn small" data-i18n="close">Close</button>
+    </div>
+    <textarea id="editorYaml" spellcheck="false" aria-label="YAML"></textarea>
+    <p id="editorError" class="error hidden"></p>
+    <div class="editor-actions">
+      <button id="editorValidate" class="btn" data-i18n="validate">Validate</button>
+      <button id="editorSave" class="btn" data-i18n="save">Save</button>
+      <button id="editorDeploy" class="btn" data-i18n="deploy">Deploy</button>
+    </div>
+  </div>
+</div>
+
+<div id="loginOverlay" class="login-overlay hidden">
+  <form id="loginForm" class="login-card">
+    <h2 data-i18n="loginTitle">Vigil — sign in</h2>
+    <p class="dim small" data-i18n="loginHint">Enter the access token set with VIGIL_TOKEN.</p>
+    <input id="loginToken" type="password" placeholder="Token" autocomplete="current-password" aria-label="Token">
+    <button type="submit" class="btn" data-i18n="loginBtn">Sign in</button>
+    <p id="loginError" class="error hidden"></p>
+  </form>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
