@@ -58,6 +58,40 @@ PORT=8888 ./target/release/vigil
 
 Requires Rust 1.88+ and a Linux host. The binary embeds the frontend (`static/`) at compile time, so the release binary is self-contained.
 
+### Production (versioned image from GHCR)
+
+Release images are built by GitHub Actions on version tags (`v*`) and published
+to `ghcr.io/dumitruiuga/vigil`. Use a pinned version tag — never `latest` in
+production — so deploys are reproducible:
+
+```yaml
+services:
+  vigil:
+    image: ghcr.io/dumitruiuga/vigil:v0.1.0
+    container_name: vigil
+    network_mode: host
+    environment:
+      - PORT=8888
+      - VIGIL_TOKEN=change-me
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/proc:ro
+      - /sys:/sys:ro
+    restart: unless-stopped
+    pid: host
+```
+
+Run it:
+
+```bash
+docker compose up -d
+```
+
+To upgrade, change the tag to the next release (e.g. `v0.2.0`) and run
+`docker compose up -d` again — Compose pulls the new image and recreates the
+container. The `docker-compose.yml` in this repo builds locally instead; use
+the YAML above (or a copy of it) for production deployments.
+
 ## Usage
 
 1. Open `http://localhost:8888` in any browser.
