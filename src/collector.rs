@@ -39,6 +39,8 @@ pub struct Collector {
     mem_total: u64,
     uptime: f64,
     hz: f64,
+    health_cache: HashMap<String, DiskHealth>,
+    health_ts: f64,
 }
 
 impl Collector {
@@ -67,6 +69,8 @@ impl Collector {
             mem_total,
             uptime: 0.0,
             hz: if hz > 0 { hz as f64 } else { 100.0 },
+            health_cache: HashMap::new(),
+            health_ts: 0.0,
         }
     }
 
@@ -188,6 +192,7 @@ impl Collector {
             let total = st.f_blocks as u64 * block;
             let avail = st.f_bavail as u64 * block;
             out.push(DiskInfo {
+                device: dev_by_mm.get(&mm).cloned().unwrap_or_default(),
                 mount,
                 total,
                 used: total.saturating_sub(avail),
@@ -197,6 +202,7 @@ impl Collector {
                 write_bps: 0.0,
                 read_iops: 0.0,
                 write_iops: 0.0,
+                health: None,
             });
             mount_devs.push(mm);
         }
@@ -261,6 +267,52 @@ impl Collector {
                 }
             }
         }
+        // Attach SMART/SSD health per physical device (cached 60s; SMART
+        // values change slowly and smartctl is slow on some drives).
+        // Resolve LVM/dm mounts to their underlying physical device via
+        // /sys/class/block/<dev>/slaves (e.g. dm-0 -> sda3 -> sda).
+        let mut phys: Vec<String> = Vec::<String>::new();
+        for d in out.iter() {
+            let mut dev = d.device.clone();
+            if dev.starts_with("dm-") {
+                if let Ok(entries) = fs::read_dir(&format!("/sys/class/block/{dev}/slaves")) {
+                    for e in entries.flatten() {
+                        let name = e.file_name().to_string_lossy().to_string();
+                        // Strip partition suffix (sda3 -> sda).
+                        let base = name.trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
+                        if !base.is_empty() && base != dev {
+                            dev = base;
+                            break;
+                        }
+                    }
+                }
+            }
+            phys.push(dev);
+        }
+        let health = self.disk_health(&phys);
+        for (d, dev) in out.iter_mut().zip(phys) {
+            d.health = health.get(&dev).cloned();
+        }
+        out
+    }
+
+    fn disk_health(&mut self, devices: &[String]) -> HashMap<String, DiskHealth> {
+        if now() - self.health_ts < 60.0 && !self.health_cache.is_empty() {
+            return self.health_cache.clone();
+        }
+        let mut out = HashMap::new();
+        for dev in devices {
+            if dev.is_empty() || dev.starts_with("loop") || dev.starts_with("dm-") {
+                continue;
+            }
+            if let Some(h) = smartctl_health(dev) {
+                out.insert(dev.clone(), h);
+            } else if let Some(h) = sysfs_health(dev) {
+                out.insert(dev.clone(), h);
+            }
+        }
+        self.health_cache = out.clone();
+        self.health_ts = now();
         out
     }
 
@@ -413,9 +465,134 @@ pub fn canonicalize_safe(path: &str) -> Option<PathBuf> {
     Some(canon)
 }
 
+fn smartctl_health(dev: &str) -> Option<DiskHealth> {
+    let out = std::process::Command::new("smartctl")
+        .args(["-j", "-H", "-A", "-T", &format!("/dev/{dev}")])
+        .output()
+        .ok()?;
+    if !out.status.success() && out.stdout.is_empty() {
+        return None;
+    }
+    parse_smart_json(&String::from_utf8_lossy(&out.stdout), dev)
+}
+
+fn parse_smart_json(text: &str, dev: &str) -> Option<DiskHealth> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let get_u = |path: &[&str]| -> Option<u64> {
+        let mut cur = &v;
+        for k in path {
+            cur = cur.get(*k)?;
+        }
+        cur.as_u64()
+    };
+    let get_s = |path: &[&str]| -> Option<String> {
+        let mut cur = &v;
+        for k in path {
+            cur = cur.get(*k)?;
+        }
+        cur.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let model = get_s(&["model_name"]).or_else(|| get_s(&["model_info"]));
+    let serial = get_s(&["serial_number"]);
+    let kind = if dev.starts_with("nvme") {
+        Some("NVMe".into())
+    } else {
+        // SATA SSDs report rotational=false in sysfs; smartctl JSON has no
+        // reliable kind flag, so fall back to sysfs rotational.
+        let rot = read_file(&format!("/sys/class/block/{dev}/queue/rotational"))
+            .and_then(|s| s.trim().parse::<u8>().ok()).map(|v| v != 0);
+        match rot {
+            Some(false) => Some("SSD".into()),
+            Some(true) => Some("HDD".into()),
+            None => None,
+        }
+    };
+    let smart_status = v.get("smart_status").and_then(|s| s.get("passed")).and_then(|p| p.as_bool()).map(|p| if p { "PASSED".into() } else { "FAILED".into() });
+    let power_on_hours = get_u(&["power_on_hours"]);
+    let power_cycles = get_u(&["start_stop_count"]).or_else(|| get_u(&["power_cycle_count"]));
+    let temperature_c = v.get("temperature").and_then(|t| t.get("current")).and_then(|c| c.as_f64());
+    // SSD wear: prefer percentage remaining; some drives report used %.
+    let wear_percent = v.get("ata_smart_attributes").and_then(|a| a.get("table")).and_then(|t| t.as_array()).and_then(|rows| {
+        rows.iter().find_map(|r| {
+            let id = r.get("id").and_then(|x| x.as_u64())?;
+            if id == 177 || id == 241 { // Wear_Leveling_Percentage / Wear_Leveling_Percentage_Remaining
+                let raw = r.get("raw_data").and_then(|x| x.as_str()).unwrap_or("");
+                let val: u64 = raw.split_whitespace().last().and_then(|s| s.parse().ok())?;
+                if id == 241 { Some((100.0 - val as f64).clamp(0.0, 100.0)) } else { Some(val as f64) }
+            } else { None }
+        })
+    }).or_else(|| v.get("nvme").and_then(|n| n.get("smart_data")).and_then(|s| s.get("percentage_used")).and_then(|p| p.as_u64()).map(|used| (100.0 - used as f64).clamp(0.0, 100.0)));
+    let total_written_bytes = get_u(&["total_written_bytes"]).or_else(|| v.get("ata_smart_attributes").and_then(|a| a.get("table")).and_then(|t| t.as_array()).and_then(|rows| rows.iter().find(|r| r.get("id").and_then(|x| x.as_u64()) == Some(233)).and_then(|r| r.get("raw_data").and_then(|x| x.as_str())).and_then(|raw| raw.split_whitespace().last().and_then(|s| s.parse::<u64>().ok()))));
+    let total_read_bytes = get_u(&["total_read_bytes"]).or_else(|| v.get("ata_smart_attributes").and_then(|a| a.get("table")).and_then(|t| t.as_array()).and_then(|rows| rows.iter().find(|r| r.get("id").and_then(|x| x.as_u64()) == Some(232)).and_then(|r| r.get("raw_data").and_then(|x| x.as_str())).and_then(|raw| raw.split_whitespace().last().and_then(|s| s.parse::<u64>().ok()))));
+    let bad_sectors = v.get("ata_smart_attributes").and_then(|a| a.get("table")).and_then(|t| t.as_array()).and_then(|rows| rows.iter().find(|r| r.get("id").and_then(|x| x.as_u64()) == Some(200)).and_then(|r| r.get("raw_data").and_then(|x| x.as_str())).and_then(|raw| raw.split_whitespace().last().and_then(|s| s.parse::<u64>().ok())));
+    let uncorrectable_errors = v.get("ata_smart_attributes").and_then(|a| a.get("table")).and_then(|t| t.as_array()).and_then(|rows| rows.iter().find(|r| r.get("id").and_then(|x| x.as_u64()) == Some(198)).and_then(|r| r.get("raw_data").and_then(|x| x.as_str())).and_then(|raw| raw.split_whitespace().last().and_then(|s| s.parse::<u64>().ok())));
+    Some(DiskHealth {
+        device: dev.to_string(),
+        model,
+        serial,
+        kind,
+        firmware: get_s(&["firmware_version"]),
+        smart_status,
+        power_on_hours,
+        power_cycles,
+        temperature_c,
+        wear_percent,
+        total_written_bytes,
+        total_read_bytes,
+        bad_sectors,
+        uncorrectable_errors,
+        source: "smartctl".into(),
+    })
+}
+
+fn sysfs_health(dev: &str) -> Option<DiskHealth> {
+    let base = format!("/sys/class/block/{dev}");
+    let model = read_file(&format!("{base}/device/model")).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+        .or_else(|| read_file(&format!("{base}/device/vendor")).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
+    let kind = read_file(&format!("{base}/queue/rotational")).and_then(|s| s.trim().parse::<u8>().ok()).map(|v| v != 0).map(|r| if r { "HDD".into() } else { "SSD".into() });
+    // NVMe: /sys/class/nvme/<dev>/... has no SMART counters in sysfs.
+    if model.is_none() && kind.is_none() {
+        return None;
+    }
+    Some(DiskHealth {
+        device: dev.to_string(),
+        model,
+        serial: None,
+        kind,
+        firmware: None,
+        smart_status: None,
+        power_on_hours: None,
+        power_cycles: None,
+        temperature_c: None,
+        wear_percent: None,
+        total_written_bytes: None,
+        total_read_bytes: None,
+        bad_sectors: None,
+        uncorrectable_errors: None,
+        source: "sysfs".into(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_smart_json_extracts_hours_and_wear() {
+        let json = r#"{"model_name":"Kingston SUV400S","serial_number":"123","smart_status":{"passed":true},"power_on_hours":12345,"temperature":{"current":34},"ata_smart_attributes":{"table":[{"id":177,"raw_data":"0x00000000 100"},{"id":198,"raw_data":"0x00000000 0"},{"id":233,"raw_data":"0x00000000 5000000000"}]}}"#;
+        let h = parse_smart_json(json, "sda").unwrap();
+        assert_eq!(h.model.as_deref(), Some("Kingston SUV400S"));
+        assert_eq!(h.power_on_hours, Some(12345));
+        assert_eq!(h.temperature_c, Some(34.0));
+        assert_eq!(h.wear_percent, Some(100.0));
+        assert_eq!(h.smart_status.as_deref(), Some("PASSED"));
+        assert_eq!(h.total_written_bytes, Some(5000000000));
+    }
+
+    #[test]
+    fn parse_smart_json_invalid_returns_none() {
+        assert!(parse_smart_json("not json", "sda").is_none());
+    }
 
     #[test]
     fn parse_kv_basic() {

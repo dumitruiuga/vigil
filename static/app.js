@@ -20,7 +20,7 @@ const I18N = {
     noDisks: "No disks", noNet: "No interfaces", noContainers: "No containers",
     lastUpdate: "Updated", disconnected: "Disconnected", reconnecting: "Reconnecting…",
     io: "I/O", rx: "↓", tx: "↑", swap: "Swap", free: "Free",
-    minMax: "Min / Max", temp: "Temp", alerts: "Alerts", off: "Off", on: "On",
+    minMax: "Min / Max", temp: "Temp", powerOnHours: "Power-on hours", hours: "h", powerCycles: "Power cycles", wearRemaining: "Wear remaining", written: "Written", readTotal: "Read", badSectors: "Bad sectors", uncorrectable: "Uncorrectable errors", alerts: "Alerts", off: "Off", on: "On",
     alertAbove: "GPU above 90°C", alertBelow: "GPU below 85°C",
     alertCpuAbove: "CPU above 90%", alertCpuBelow: "CPU below 85%",
     alertMemAbove: "Memory above 90%", alertMemBelow: "Memory below 85%",
@@ -51,7 +51,7 @@ const I18N = {
     noDisks: "Fără discuri", noNet: "Fără interfețe", noContainers: "Fără containere",
     lastUpdate: "Actualizat", disconnected: "Deconectat", reconnecting: "Reconectare…",
     io: "I/O", rx: "↓", tx: "↑", swap: "Swap", free: "Liber",
-    minMax: "Min / Max", temp: "Temp", alerts: "Alerte", off: "Off", on: "On",
+    minMax: "Min / Max", temp: "Temp", powerOnHours: "Ore de funcționare", hours: "h", powerCycles: "Cicluri de pornire", wearRemaining: "Uzură rămasă", written: "Scris", readTotal: "Citit", badSectors: "Sectoare defecte", uncorrectable: "Erori necorectabile", alerts: "Alerte", off: "Off", on: "On",
     alertAbove: "GPU peste 90°C", alertBelow: "GPU sub 85°C",
     alertCpuAbove: "CPU peste 90%", alertCpuBelow: "CPU sub 85%",
     alertMemAbove: "Memorie peste 90%", alertMemBelow: "Memorie sub 85%",
@@ -361,8 +361,25 @@ function renderAll(snap) {
   disks.forEach((d) => {
     const row = document.createElement("div");
     row.className = "disk-row";
-    row.innerHTML = `<div><div class="mount">${esc(d.mount)}</div>
-        <div class="bar"><div class="fill" style="width:${Math.min(100, d.percent || 0)}%"></div></div></div>
+    let healthHtml = "";
+    if (d.health) {
+      const h = d.health;
+      const bits = [];
+      if (h.model) bits.push(esc(h.model));
+      if (h.kind) bits.push(esc(h.kind));
+      if (h.smart_status) bits.push(`SMART: ${esc(h.smart_status)}`);
+      if (h.power_on_hours != null) bits.push(`${t("powerOnHours")}: ${h.power_on_hours.toLocaleString()} ${t("hours")}`);
+      if (h.power_cycles != null) bits.push(`${t("powerCycles")}: ${h.power_cycles.toLocaleString()}`);
+      if (h.temperature_c != null) bits.push(`${t("temp")}: ${h.temperature_c.toFixed(1)}°C`);
+      if (h.wear_percent != null) bits.push(`${t("wearRemaining")}: ${h.wear_percent.toFixed(1)}%`);
+      if (h.total_written_bytes != null) bits.push(`${t("written")}: ${fmtBytes(h.total_written_bytes)}`);
+      if (h.total_read_bytes != null) bits.push(`${t("readTotal")}: ${fmtBytes(h.total_read_bytes)}`);
+      if (h.bad_sectors != null && h.bad_sectors > 0) bits.push(`${t("badSectors")}: ${h.bad_sectors}`);
+      if (h.uncorrectable_errors != null && h.uncorrectable_errors > 0) bits.push(`${t("uncorrectable")}: ${h.uncorrectable_errors}`);
+      if (bits.length) healthHtml = `<div class="dim small">${bits.join(" · ")}</div>`;
+    }
+    row.innerHTML = `<div><div class="mount">${esc(d.device ? d.device + " — " : "")}${esc(d.mount)}</div>
+        <div class="bar"><div class="fill" style="width:${Math.min(100, d.percent || 0)}%"></div></div>${healthHtml}</div>
       <div style="text-align:right"><b>${fmtPct(d.percent)}</b><br>
         <span class="dim small">${fmtBytes(d.used)} / ${fmtBytes(d.total)}</span><br>
         <span class="dim small">${t("io")}: ${fmtRate(d.read_bps)} ↓ ${fmtRate(d.write_bps)} ↑</span></div>`;

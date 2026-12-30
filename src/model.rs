@@ -23,6 +23,7 @@ pub struct MemInfo {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiskInfo {
+    pub device: String,
     pub mount: String,
     pub total: u64,
     pub used: u64,
@@ -32,6 +33,29 @@ pub struct DiskInfo {
     pub write_bps: f64,
     pub read_iops: f64,
     pub write_iops: f64,
+    pub health: Option<DiskHealth>,
+}
+
+// SMART / SSD health for one physical device (from `smartctl -j` when
+// available, else sysfs). All fields are optional: a device may not
+// support SMART, or the tool may be missing inside the container.
+#[derive(Debug, Clone, Serialize)]
+pub struct DiskHealth {
+    pub device: String,
+    pub model: Option<String>,
+    pub serial: Option<String>,
+    pub kind: Option<String>, // "SSD" | "HDD" | "NVMe"
+    pub firmware: Option<String>,
+    pub smart_status: Option<String>, // "PASSED" | "FAILED" | "UNKNOWN"
+    pub power_on_hours: Option<u64>,
+    pub power_cycles: Option<u64>,
+    pub temperature_c: Option<f64>,
+    pub wear_percent: Option<f64>, // remaining life, 0-100 (SSD/NVMe)
+    pub total_written_bytes: Option<u64>,
+    pub total_read_bytes: Option<u64>,
+    pub bad_sectors: Option<u64>,
+    pub uncorrectable_errors: Option<u64>,
+    pub source: String, // "smartctl" | "sysfs"
 }
 
 #[derive(Debug, Clone, Serialize)]
