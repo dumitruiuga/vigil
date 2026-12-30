@@ -11,6 +11,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /proc:/proc:ro
       - /sys:/sys:ro
+      - /dev:/dev:ro
       - /data:/data
       - /data/compose:/data/compose
       - /projects:/projects:ro

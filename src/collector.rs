@@ -466,8 +466,9 @@ pub fn canonicalize_safe(path: &str) -> Option<PathBuf> {
 }
 
 fn smartctl_health(dev: &str) -> Option<DiskHealth> {
+    // Device goes last; -T takes a temperature mode, not a device path.
     let out = std::process::Command::new("smartctl")
-        .args(["-j", "-H", "-A", "-T", &format!("/dev/{dev}")])
+        .args(["-j", "-H", "-A", &format!("/dev/{dev}")])
         .output()
         .ok()?;
     if !out.status.success() && out.stdout.is_empty() {
@@ -478,6 +479,12 @@ fn smartctl_health(dev: &str) -> Option<DiskHealth> {
 
 fn parse_smart_json(text: &str, dev: &str) -> Option<DiskHealth> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    // smartctl reports errors (e.g. device not accessible inside the
+    // container) as JSON with "messages" and no model_name — reject those
+    // so the sysfs fallback can fill in what it knows.
+    if v.get("model_name").is_none() && v.get("model_info").is_none() {
+        return None;
+    }
     let get_u = |path: &[&str]| -> Option<u64> {
         let mut cur = &v;
         for k in path {
@@ -592,6 +599,12 @@ mod tests {
     #[test]
     fn parse_smart_json_invalid_returns_none() {
         assert!(parse_smart_json("not json", "sda").is_none());
+    }
+
+    #[test]
+    fn parse_smart_json_error_returns_none() {
+        let err = r#"{"smartctl":{"exit_status":1},"messages":[{"string":"=======> INVALID ARGUMENT TO -T: /dev/sda","severity":"error"}]}"#;
+        assert!(parse_smart_json(err, "sda").is_none());
     }
 
     #[test]
